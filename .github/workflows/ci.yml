@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run pure-stdlib unit tests
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - name: Smoke test package install & CLI
+        run: |
+          python -m pip install --no-build-isolation --no-deps .
+          carf-xml --version
+          carf-xml sample carf-valid -o sample-carf.xml
+          carf-xml validate sample-carf.xml --strict --sarif out.sarif
+
+  action-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Emit sample filing
+        run: PYTHONPATH=src python3 -m carf_xml sample carf-valid -o filing-2026.xml
+      - name: Test composite GitHub Action offline
+        id: aeoi
+        uses: ./
+        with:
+          files: "filing-2026.xml"
+          strict: "true"
+          sarif-file: "carf-results.sarif"
+      - name: Assert action outputs
+        env:
+          OUT_STATUS: ${{ steps.aeoi.outputs.status }}
+          OUT_SCORE: ${{ steps.aeoi.outputs.readiness-score }}
+        run: |
+          test "$OUT_STATUS" = "READY"
+          test "$OUT_SCORE" = "100"
+          test -f carf-results.sarif

@@ -1,0 +1,120 @@
+name: "OECD CARF v2.0 & EU DAC8 XML Validator"
+author: "Everlasting Data Labs"
+description: "Validate OECD CARF v2.0, EU DAC8, and EU DAC7 AEOI XML files offline with 35-country TIN checksums and SARIF 2.1.0 output."
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  files:
+    description: "Space- or newline-separated XML file paths or glob patterns to validate."
+    required: true
+  schema:
+    description: "Schema validation mode: auto, carf, or dac7."
+    required: false
+    default: "auto"
+  strict:
+    description: "Fail with non-zero exit code on warnings in addition to errors (true/false)."
+    required: false
+    default: "false"
+  sarif-file:
+    description: "Optional path to write SARIF 2.1.0 report for GitHub Code Scanning."
+    required: false
+    default: ""
+  json-file:
+    description: "Optional path to write structured JSON validation report."
+    required: false
+    default: ""
+
+outputs:
+  readiness-score:
+    description: "Minimum readiness score (0-100) across validated files."
+    value: ${{ steps.validate.outputs.readiness-score }}
+  status:
+    description: "Overall compliance status: READY, NEEDS_REVIEW, or BLOCKED."
+    value: ${{ steps.validate.outputs.status }}
+  errors:
+    description: "Total error count across validated XML files."
+    value: ${{ steps.validate.outputs.errors }}
+  warnings:
+    description: "Total warning count across validated XML files."
+    value: ${{ steps.validate.outputs.warnings }}
+  sarif-file:
+    description: "Path to generated SARIF 2.1.0 file when configured."
+    value: ${{ steps.validate.outputs.sarif-file }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: validate
+      shell: bash
+      env:
+        ACTION_SRC: ${{ github.action_path }}/src
+        INPUT_FILES: ${{ inputs.files }}
+        INPUT_SCHEMA: ${{ inputs.schema }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_JSON_FILE: ${{ inputs.json-file }}
+      run: |
+        python3 - <<'PY'
+        import json
+        import os
+        from pathlib import Path
+        import shlex
+        import sys
+        import tempfile
+
+        sys.path.insert(0, os.environ["ACTION_SRC"])
+        from carf_xml.cli import main as cli_main
+
+        raw_files = os.environ.get("INPUT_FILES", "").strip()
+        file_tokens = []
+        for line in raw_files.splitlines():
+            line = line.strip()
+            if line:
+                file_tokens.extend(shlex.split(line))
+
+        if not file_tokens:
+            print("Error: 'files' input must specify at least one XML file or glob.", file=sys.stderr)
+            sys.exit(2)
+
+        schema = os.environ.get("INPUT_SCHEMA", "auto").strip() or "auto"
+        strict = os.environ.get("INPUT_STRICT", "false").strip().lower() in {"1", "true", "yes"}
+        sarif_file = os.environ.get("INPUT_SARIF_FILE", "").strip()
+        json_file = os.environ.get("INPUT_JSON_FILE", "").strip()
+
+        with tempfile.TemporaryDirectory() as td:
+            internal_json = json_file or str(Path(td) / "report.json")
+            summary_md = str(Path(td) / "summary.md")
+
+            argv = ["validate", "--schema", schema, "--json-out", internal_json, "--summary-out", summary_md]
+            if strict:
+                argv.append("--strict")
+            if sarif_file:
+                argv.extend(["--sarif", sarif_file])
+            argv.extend(file_tokens)
+
+            exit_code = cli_main(argv)
+
+            summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+            if summary_path and Path(summary_md).is_file():
+                with open(summary_path, "a", encoding="utf-8") as fh:
+                    fh.write(Path(summary_md).read_text(encoding="utf-8"))
+
+            gh_out = os.environ.get("GITHUB_OUTPUT", "")
+            if gh_out and Path(internal_json).is_file():
+                data = json.loads(Path(internal_json).read_text(encoding="utf-8"))
+                errs = int(data.get("totalErrors", 0))
+                warns = int(data.get("totalWarnings", 0))
+                min_score = int(data.get("minReadinessScore", 0))
+                overall = "BLOCKED" if errs > 0 else ("NEEDS_REVIEW" if warns > 0 else "READY")
+                with open(gh_out, "a", encoding="utf-8") as fh:
+                    fh.write(f"readiness-score={min_score}\n")
+                    fh.write(f"status={overall}\n")
+                    fh.write(f"errors={errs}\n")
+                    fh.write(f"warnings={warns}\n")
+                    fh.write(f"sarif-file={sarif_file}\n")
+
+            sys.exit(exit_code)
+        PY
