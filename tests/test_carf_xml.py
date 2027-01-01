@@ -138,7 +138,9 @@ class TestValidatorAndConverter(unittest.TestCase):
             self.assertGreaterEqual(len(sarif["runs"][0]["results"]), 5)
             rep = json.loads(json_path.read_text(encoding="utf-8"))
             self.assertGreaterEqual(rep["totalErrors"], 5)
-            self.assertIn("CARF-DOC-005", md_path.read_text(encoding="utf-8"))
+            md_text = md_path.read_text(encoding="utf-8")
+            self.assertIn("CARF-DOC-005", md_text)
+            self.assertIn("https://carfxml.cuhuuhoang.com/", md_text)
 
     def test_composite_action_offline_simulation(self) -> None:
         """Simulate action.yml runner logic with env-only inputs and zero shell injection."""
@@ -185,7 +187,9 @@ class TestValidatorAndConverter(unittest.TestCase):
             self.assertIn("status=READY", out_text)
             self.assertIn("readiness-score=100", out_text)
             self.assertTrue(sarif_file.is_file())
-            self.assertIn("READY", gh_summary.read_text(encoding="utf-8"))
+            summary_text = gh_summary.read_text(encoding="utf-8")
+            self.assertIn("READY", summary_text)
+            self.assertIn("https://carfxml.cuhuuhoang.com/", summary_text)
 
 
 if __name__ == "__main__":

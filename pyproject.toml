@@ -1,13 +1,14 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "carf-xml"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local-first OECD CARF v2.0, EU DAC8, and EU DAC7 AEOI XML validator, 35-country TIN checksum verifier, and CSV-to-CARF XML converter."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [
   { name = "Everlasting Data Labs" }
@@ -17,7 +18,6 @@ classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Financial and Insurance Industry",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",

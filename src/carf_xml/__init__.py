@@ -1,6 +1,6 @@
 """CARF XML Studio open-core CLI: OECD CARF v2.0, EU DAC8, and EU DAC7 AEOI XML validator."""
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 from .converter import (
     SAMPLE_CARF_BROKEN_XML,

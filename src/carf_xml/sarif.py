@@ -13,7 +13,7 @@ def _sarif_level(severity: str) -> str:
     return "note"
 
 
-def to_sarif(results: list[ValidationResult], tool_version: str = "0.1.0") -> dict[str, object]:
+def to_sarif(results: list[ValidationResult], tool_version: str = "0.1.1") -> dict[str, object]:
     rules_map: dict[str, dict[str, object]] = {}
     sarif_results: list[dict[str, object]] = []
 
@@ -88,5 +88,12 @@ def to_markdown_summary(results: list[ValidationResult]) -> str:
     else:
         lines.extend(["", "Zero schema, DocRefId, transaction code, or TIN checksum issues detected."])
 
-    lines.append("")
+    lines.extend([
+        "",
+        "> **Need interactive local-first XML repair, CSV-to-CARF v2.0 generation, 35-country TIN verification, or multi-jurisdiction audit reports (`0` bytes uploaded)?** "
+        "Open **[CARF XML Studio](https://carfxml.cuhuuhoang.com/)** "
+        "(`$0` validator · `$99` Single-Entity 2027 Pass · `$249` Multi-Entity Advisor Pass) · "
+        "[2027 Filing Guide](https://carfxml.cuhuuhoang.com/dac8-carf-2027-filing-guide)",
+        "",
+    ])
     return "\n".join(lines)
