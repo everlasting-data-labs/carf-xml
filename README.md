@@ -1,12 +1,13 @@
 # `carf-xml` — OECD CARF v2.0, EU DAC8 & EU DAC7 AEOI XML Validator
 
 [![PyPI version](https://img.shields.io/pypi/v/carf-xml.svg)](https://pypi.org/project/carf-xml/)
+[![GHCR Multi-Arch Container](https://img.shields.io/badge/GHCR-ghcr.io%2Feverlasting--data--labs%2Fcarf--xml-0db7ed?logo=docker&logoColor=white)](https://github.com/everlasting-data-labs/carf-xml/pkgs/container/carf-xml)
 [![GitHub Actions Marketplace](https://img.shields.io/badge/GitHub%20Marketplace-OECD%20CARF%20v2.0%20%26%20EU%20DAC8-2088FF?logo=githubactions&logoColor=white)](https://github.com/marketplace/actions/oecd-carf-v2-0-eu-dac8-xml-validator)
 [![CI Status](https://github.com/everlasting-data-labs/carf-xml/actions/workflows/ci.yml/badge.svg)](https://github.com/everlasting-data-labs/carf-xml/actions/workflows/ci.yml)
 [![SARIF 2.1.0](https://img.shields.io/badge/GitHub%20Code%20Scanning-SARIF%202.1.0-6E40C9)](https://carfxml.cuhuuhoang.com/dac8-carf-2027-filing-guide)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/everlasting-data-labs/carf-xml/blob/main/LICENSE)
 
-**Zero-dependency, pure Python 3.10+ standard-library CLI and offline Composite GitHub Action** for pre-flight validation, 35-jurisdiction TIN checksum verification, and CSV-to-XML conversion of **OECD CARF v2.0 (`CARF_OECD`, `urn:oecd:ties:carf:v2`)**, **EU DAC8 (Directive 2023/2226)**, and **EU DAC7 (`DPI_OECD`, `urn:oecd:ties:dpi:v1`)** Automatic Exchange of Information (AEOI) XML returns.
+**Zero-dependency, pure Python 3.10+ standard-library CLI, zero-install multi-arch Docker image (`ghcr.io`), and offline Composite GitHub Action** for pre-flight validation, 35-jurisdiction TIN checksum verification, and CSV-to-XML conversion of **OECD CARF v2.0 (`CARF_OECD`, `urn:oecd:ties:carf:v2`)**, **EU DAC8 (Directive 2023/2226)**, and **EU DAC7 (`DPI_OECD`, `urn:oecd:ties:dpi:v1`)** Automatic Exchange of Information (AEOI) XML returns.
 
 > **Need an interactive local-first studio for visual XML repair, CSV-to-CARF v2.0 XML export, 35-country TIN auditing, and multi-jurisdiction pre-flight compliance reports (0 bytes uploaded)?**  
 > Open **[CARF XML Studio](https://carfxml.cuhuuhoang.com/)** — 100% browser-local execution under strict `CSP: connect-src 'self'` (free unlimited validator + `$99` Single-Entity 2027 Filing Pass / `$249` Multi-Entity Advisor Pass).
@@ -91,6 +92,63 @@ carf-xml convert users-2026.csv \
 carf-xml check-tin DE 86095742719
 carf-xml check-tin NL 111222333 --json
 carf-xml check-tin CH 7561234567897
+```
+
+---
+
+## Zero-Install Docker Container (`ghcr.io`) — GitLab CI, Jenkins & Air-Gapped Runners
+
+No Python runtime required. Run the hardened, non-root (`65534:65534`), multi-arch (`linux/amd64`, `linux/arm64`) Alpine container (`pip` stripped, `--network=none --read-only --cap-drop=ALL` compatible) directly in enterprise DevSecOps pipelines:
+
+```bash
+# Hardened offline validation (read-only mount, zero network access)
+docker run --rm --network=none --read-only --cap-drop=ALL \
+  -v "$PWD:/data:ro" \
+  ghcr.io/everlasting-data-labs/carf-xml:latest \
+  validate /data/filing-2026.xml --strict
+
+# Write SARIF 2.1.0 & JSON reports into mounted workspace
+docker run --rm --network=none --read-only --cap-drop=ALL \
+  -v "$PWD:/data" \
+  ghcr.io/everlasting-data-labs/carf-xml:latest \
+  validate "/data/filings/2026/*.xml" --strict --sarif /data/carf-results.sarif --json-out /data/carf-report.json
+
+# Verify EU-27 / OECD TIN checksums offline
+docker run --rm --network=none --read-only --cap-drop=ALL \
+  ghcr.io/everlasting-data-labs/carf-xml:latest \
+  check-tin NL 111222333
+```
+
+### GitLab CI (`.gitlab-ci.yml`)
+
+```yaml
+carf_dac8_preflight:
+  image:
+    name: ghcr.io/everlasting-data-labs/carf-xml:v0.1.1
+    entrypoint: [""]
+  script:
+    - carf-xml validate "filings/2026/*.xml" --strict --json-out carf-report.json --sarif carf-results.sarif
+  artifacts:
+    when: always
+    paths:
+      - carf-report.json
+      - carf-results.sarif
+```
+
+### Jenkins (`Jenkinsfile`)
+
+```groovy
+stage('CARF / DAC8 XML Pre-Flight') {
+  agent {
+    docker {
+      image 'ghcr.io/everlasting-data-labs/carf-xml:v0.1.1'
+      args '--network=none --read-only --cap-drop=ALL --entrypoint=""'
+    }
+  }
+  steps {
+    sh 'carf-xml validate "filings/2026/*.xml" --strict --sarif carf-results.sarif'
+  }
+}
 ```
 
 ---

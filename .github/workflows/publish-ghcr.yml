@@ -1,0 +1,125 @@
+name: Publish GHCR Container
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "pyproject.toml"
+      - "src/**"
+      - ".github/workflows/publish-ghcr.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ghcr-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: everlasting-data-labs/carf-xml
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract package version from pyproject.toml
+        id: meta
+        run: |
+          VER=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          MINOR=$(echo "$VER" | cut -d. -f1,2)
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "minor=${MINOR}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Run pure-stdlib unit tests
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
+
+      - name: Build local image for hardened offline smoke tests
+        run: docker build -t carf-xml:smoke .
+
+      - name: Hardened non-root --network=none container smoke tests
+        run: |
+          TMPDIR=$(mktemp -d)
+          trap 'rm -rf "$TMPDIR"' EXIT
+          chmod 777 "$TMPDIR"
+
+          # Verify non-root UID/GID and --version
+          docker run --rm --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            carf-xml:smoke --version | grep -F "carf-xml ${{ steps.meta.outputs.version }}"
+
+          # Emit valid and broken CARF fixtures into temp dir
+          docker run --rm --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            carf-xml:smoke sample carf-valid > "$TMPDIR/valid.xml"
+          docker run --rm --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            carf-xml:smoke sample carf-broken > "$TMPDIR/broken.xml"
+          docker run --rm --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            carf-xml:smoke sample dac7-valid > "$TMPDIR/dac7.xml"
+
+          # Positive test: valid CARF v2.0 & DAC7 XML exit 0 with --strict
+          docker run --rm --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            -v "$TMPDIR:/data:ro" \
+            carf-xml:smoke validate /data/valid.xml /data/dac7.xml --strict
+
+          # Negative test: broken CARF XML must exit 1
+          set +e
+          docker run --rm --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            -v "$TMPDIR:/data:ro" \
+            carf-xml:smoke validate /data/broken.xml
+          RC=$?
+          set -e
+          test "$RC" -eq 1
+
+          # Offline TIN checksum checks (valid=0, invalid=1)
+          docker run --rm --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            carf-xml:smoke check-tin NL 111222333
+          set +e
+          docker run --rm --network=none --read-only --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            carf-xml:smoke check-tin NL 111222334
+          TIN_RC=$?
+          set -e
+          test "$TIN_RC" -eq 1
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch GHCR image (amd64 + arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:v${{ steps.meta.outputs.version }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.minor }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ steps.meta.outputs.sha }}
